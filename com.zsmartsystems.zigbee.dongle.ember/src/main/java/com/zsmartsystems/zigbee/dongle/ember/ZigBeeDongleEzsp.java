@@ -1063,9 +1063,11 @@ public class ZigBeeDongleEzsp implements ZigBeeTransportTransmit, ZigBeeTranspor
 
         if (response instanceof EzspChildJoinHandler) {
             EzspChildJoinHandler joinHandler = (EzspChildJoinHandler) response;
-            zigbeeTransportReceive.nodeStatusUpdate(
-                    joinHandler.getJoining() ? ZigBeeNodeStatus.UNSECURED_JOIN : ZigBeeNodeStatus.DEVICE_LEFT,
-                    joinHandler.getChildId(), joinHandler.getChildEui64());
+            // A child may remain on the network after its entry is removed from the local child table.
+            if (joinHandler.getJoining()) {
+                zigbeeTransportReceive.nodeStatusUpdate(ZigBeeNodeStatus.UNSECURED_JOIN, joinHandler.getChildId(),
+                        joinHandler.getChildEui64());
+            }
             return;
         }
 
