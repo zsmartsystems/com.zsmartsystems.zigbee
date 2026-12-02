@@ -666,15 +666,16 @@ public class ZigBeeTransactionManager implements ZigBeeNetworkNodeListener {
                 sleepyOrDelayedQueues.clear();
 
                 while (!outstandingQueues.isEmpty()) {
-                    ZigBeeTransactionQueue queue = outstandingQueues.poll();
-                    if (queue == null) {
-                        continue;
-                    }
-
-                    // Check if we've reached the maximum number of commands we can send
+                    // Check if we've reached the maximum number of commands we can send.
+                    // This is checked before polling so the queue is left in place to be serviced when a slot frees.
                     if (outstandingTransactions.size() >= maxOutstandingTransactions) {
                         sendDone = true;
                         break;
+                    }
+
+                    ZigBeeTransactionQueue queue = outstandingQueues.poll();
+                    if (queue == null) {
+                        continue;
                     }
 
                     // If this is a sleepy queue, and we've exceeded the sleepy transmissions, then ignore the queue

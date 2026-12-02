@@ -422,6 +422,56 @@ public class ZigBeeTransactionManagerTest {
         assertNull(transactionManager.getQueue(address));
     }
 
+    @Test
+    public void queueIsNotLostWhenMaxOutstandingTransactionsReached() {
+        // With all transaction slots in use, a transaction to another node must wait in the queue, and be sent
+        // once a slot is freed
+        ZigBeeNetworkManager networkManager = Mockito.mock(ZigBeeNetworkManager.class);
+        Mockito.when(networkManager.getNotificationService()).thenReturn(new NotificationService());
+        ZigBeeTransactionManager transactionManager = new ZigBeeTransactionManager(networkManager);
+        transactionManager.setDefaultProfile(new ZigBeeTransactionProfile(0, 1, 0));
+        transactionManager.setMaxOutstandingTransactions(2);
+
+        addNonSleepyNode(networkManager, 111, "1111111111111111");
+        addNonSleepyNode(networkManager, 222, "2222222222222222");
+        addNonSleepyNode(networkManager, 333, "3333333333333333");
+
+        ZigBeeTransactionMatcher responseMatcher = Mockito.mock(ZigBeeTransactionMatcher.class);
+
+        ZigBeeCommand command1 = getCommand(111);
+        Mockito.when(command1.getTransactionId()).thenReturn(1);
+        transactionManager.sendTransaction(command1, responseMatcher);
+        Mockito.verify(networkManager, Mockito.times(1)).sendCommand(command1);
+
+        ZigBeeCommand command2 = getCommand(222);
+        Mockito.when(command2.getTransactionId()).thenReturn(2);
+        transactionManager.sendTransaction(command2, responseMatcher);
+        Mockito.verify(networkManager, Mockito.times(1)).sendCommand(command2);
+
+        // Both slots are in use, so this is held back
+        ZigBeeCommand command3 = getCommand(333);
+        Mockito.when(command3.getTransactionId()).thenReturn(3);
+        transactionManager.sendTransaction(command3, responseMatcher);
+        Mockito.verify(networkManager, Mockito.never()).sendCommand(command3);
+
+        // Free a slot - the held back transaction should now be sent
+        transactionManager.receiveCommandState(1, ZigBeeTransportProgressState.TX_ACK);
+        Mockito.verify(networkManager, Mockito.timeout(TIMEOUT).times(1)).sendCommand(command3);
+
+        transactionManager.shutdown();
+    }
+
+    private void addNonSleepyNode(ZigBeeNetworkManager networkManager, int networkAddress, String ieeeAddress) {
+        ZigBeeNode node = Mockito.mock(ZigBeeNode.class);
+        Mockito.when(node.getIeeeAddress()).thenReturn(new IeeeAddress(ieeeAddress));
+        NodeDescriptor nodeDescriptor = Mockito.mock(NodeDescriptor.class);
+        Set<MacCapabilitiesType> macCapabilities = new HashSet<>();
+        macCapabilities.add(MacCapabilitiesType.RECEIVER_ON_WHEN_IDLE);
+        Mockito.when(nodeDescriptor.getMacCapabilities()).thenReturn(macCapabilities);
+        Mockito.when(node.getNodeDescriptor()).thenReturn(nodeDescriptor);
+        Mockito.when(networkManager.getNode(networkAddress)).thenReturn(node);
+    }
+
     private ZigBeeCommand getCommand(int address) {
         ZigBeeCommand command = Mockito.mock(ZigBeeCommand.class);
         Mockito.when(command.getDestinationAddress()).thenReturn(new ZigBeeEndpointAddress(address));
